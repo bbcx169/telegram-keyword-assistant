@@ -33,7 +33,7 @@
    - `WEBHOOK_SECRET`：再自訂一串不同的隨機字
 3. 執行一次 `setupSpreadsheet()`，自動建立規則正本試算表；打開它，在「設定」分頁把 `owner_chat_id` 填你的 Telegram user id。
 4. 「部署 → 新增部署 → 網頁應用程式」：執行身分選**我**、存取權選**任何人**，照流程授權。
-5. 執行一次 `setWebhook()`，把 Telegram 訊息接進來。複製部署的 /exec 網址。
+5. 把部署的 /exec 網址存進 Script Properties（名稱 `WEB_APP_URL`），執行一次 `setWebhook()`，把 Telegram 訊息接進來。注意：不要用 `ScriptApp.getService().getUrl()` 自動抓網址，編輯器執行時抓到的是需登入的 /dev 測試網址，Telegram 推不進來。
 
 ### 3. 建管理後台（Space）
 

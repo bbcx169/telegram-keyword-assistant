@@ -1,7 +1,7 @@
 /**
  * Telegram 關鍵字助手 — 店員程式（Google Apps Script）
  * 安裝步驟見 repo 的 README.md。
- * Script Properties 要先設定：BOT_TOKEN、SYNC_KEY、WEBHOOK_SECRET
+ * Script Properties 要先設定：BOT_TOKEN、SYNC_KEY、WEBHOOK_SECRET、WEB_APP_URL（部署後填 /exec 網址）
  * 第一次使用先執行 setupSpreadsheet()，它會自動建立規則正本試算表，
  * 並把試算表 ID 存進 Script Properties 的 SPREADSHEET_ID。
  */
@@ -48,7 +48,11 @@ function tg_(method, payload) {
 
 /** 部署後手動執行一次：把 webhook 指到這個 GAS */
 function setWebhook() {
-  var url = ScriptApp.getService().getUrl() + '?key=' + encodeURIComponent(prop_('WEBHOOK_SECRET'));
+  // 注意：ScriptApp.getService().getUrl() 在編輯器執行時會拿到 /dev 測試網址（需登入，Telegram 推不進來），
+  // 必須用部署的正式 /exec 網址：先把 /exec 網址存進 Script Properties 的 WEB_APP_URL。
+  var base = prop_('WEB_APP_URL');
+  if (!base || base.indexOf('/exec') < 0) { Logger.log('請先在 Script Properties 設定 WEB_APP_URL = 部署的 /exec 網址'); return; }
+  var url = base + '?key=' + encodeURIComponent(prop_('WEBHOOK_SECRET'));
   var r = tg_('setWebhook', { url: url, allowed_updates: ['message'] });
   Logger.log(JSON.stringify(r));
 }
