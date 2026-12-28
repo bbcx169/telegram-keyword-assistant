@@ -56,6 +56,12 @@ function setWebhook() {
   var r = tg_('setWebhook', { url: url, allowed_updates: ['message'] });
   Logger.log(JSON.stringify(r));
 }
+function testMatch() { // 診斷用：模擬私訊打「運費」，看設定、規則、比對結果
+  var settings = readSettings_(), rules = readRules_();
+  Logger.log('settings: ' + JSON.stringify(settings));
+  Logger.log('rules: ' + JSON.stringify(rules));
+  Logger.log('match 運費: ' + JSON.stringify(matchRule_(rules, '運費')));
+}
 function getMe() { Logger.log(JSON.stringify(tg_('getMe', {}))); }
 /** 訊息卡住不回時執行一次：清掉 Telegram 佇列裡積壓的舊訊息，再重新設定 webhook */
 function resetWebhook() {
@@ -80,6 +86,7 @@ function doPost(e) {
     if (body.message) handleMessage_(body.message);
     return json_({ ok: true });
   } catch (err) {
+    Logger.log('doPost error: ' + err);
     return json_({ ok: false, error: String(err) });
   }
 }
