@@ -57,6 +57,11 @@ function setWebhook() {
   Logger.log(JSON.stringify(r));
 }
 function getMe() { Logger.log(JSON.stringify(tg_('getMe', {}))); }
+/** 訊息卡住不回時執行一次：清掉 Telegram 佇列裡積壓的舊訊息，再重新設定 webhook */
+function resetWebhook() {
+  Logger.log(JSON.stringify(tg_('deleteWebhook', { drop_pending_updates: true })));
+  setWebhook();
+}
 
 function doPost(e) {
   try {
