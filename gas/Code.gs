@@ -69,6 +69,9 @@ function testMatch() { // 診斷用：模擬私訊打「運費」，看設定、
   Logger.log('rules: ' + JSON.stringify(rules));
   Logger.log('match 運費: ' + JSON.stringify(matchRule_(rules, '運費')));
 }
+function webhookInfo() { // 診斷用：看 Telegram 那邊 webhook 狀態、積壓幾則、最後錯誤
+  Logger.log(JSON.stringify(tg_('getWebhookInfo', {}), null, 2));
+}
 function getMe() { Logger.log(JSON.stringify(tg_('getMe', {}))); }
 /** 訊息卡住不回時執行一次：清掉 Telegram 佇列裡積壓的舊訊息，再重新設定 webhook */
 function resetWebhook() {
