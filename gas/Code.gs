@@ -50,8 +50,9 @@ function tg_(method, payload) {
 function setWebhook() {
   // 注意：ScriptApp.getService().getUrl() 在編輯器執行時會拿到 /dev 測試網址（需登入，Telegram 推不進來），
   // 必須用部署的正式 /exec 網址：先把 /exec 網址存進 Script Properties 的 WEB_APP_URL。
-  var base = prop_('WEB_APP_URL');
-  if (!base || base.indexOf('/exec') < 0) { Logger.log('請先在 Script Properties 設定 WEB_APP_URL = 部署的 /exec 網址'); return; }
+  // 有 Worker 門口時 webhook 指向 Worker（WORKER_URL），沒有才直接指 GAS（會被 302 卡佇列，僅供測試）
+  var base = prop_('WORKER_URL') || prop_('WEB_APP_URL');
+  if (!base) { Logger.log('請先在 Script Properties 設定 WORKER_URL（或 WEB_APP_URL）'); return; }
   var url = base + '?key=' + encodeURIComponent(prop_('WEBHOOK_SECRET'));
   var r = tg_('setWebhook', { url: url, allowed_updates: ['message'] });
   Logger.log(JSON.stringify(r));
