@@ -129,7 +129,8 @@ function writeRules_(rules) {
       (r.file_ids || []).join('\n'), (r.file_names || []).join('\n'),
       r.is_active ? 'TRUE' : 'FALSE', r.updated_at || '', (r.drive_file_ids || []).join('\n')]);
   });
-  sh.getRange(1, 1, rows.length, RULE_HEADERS.length).setValues(rows);
+  // 整表先設純文字格式，避免「7-11」這類關鍵字被試算表自動判讀成日期
+  sh.getRange(1, 1, rows.length, RULE_HEADERS.length).setNumberFormat('@').setValues(rows);
 }
 function readSettings_() {
   var rows = sheet_('設定').getDataRange().getValues(), out = {};
@@ -143,7 +144,7 @@ function writeSettings_(s) {
   var rows = [['key', 'value']];
   Object.keys(cur).forEach(function (k) { rows.push([k, cur[k]]); });
   sh.clearContents();
-  sh.getRange(1, 1, rows.length, 2).setValues(rows);
+  sh.getRange(1, 1, rows.length, 2).setNumberFormat('@').setValues(rows);
 }
 function readHits_() {
   var rows = sheet_('命中紀錄').getDataRange().getValues(), out = [];
