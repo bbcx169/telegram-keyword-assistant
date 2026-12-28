@@ -58,7 +58,7 @@ function setWebhook() {
 }
 function debug_(msg) { // 診斷記錄寫進 Sheet「除錯」分頁（沒有會自動建）
   try {
-    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
     var sh = ss.getSheetByName('除錯') || ss.insertSheet('除錯');
     sh.appendRow([Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss'), String(msg)]);
   } catch (e) {}
