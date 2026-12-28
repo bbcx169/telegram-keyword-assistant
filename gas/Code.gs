@@ -2,12 +2,12 @@
  * Telegram 關鍵字助手 — 店員程式（Google Apps Script）
  * 安裝步驟見 repo 的 README.md。
  * Script Properties 要先設定：BOT_TOKEN、SYNC_KEY、WEBHOOK_SECRET、WEB_APP_URL（部署後填 /exec 網址）
- * 選用 AI 問答 Script Properties：GEMINI_API_KEY（未設定則自動停用 AI）、GEMINI_MODEL（預設 gemini-3.8-flash）、BOT_USERNAME（不含 @，未設定時讀取設定分頁或透過 getMe 快取）
+ * 選用 AI 問答 Script Properties：GEMINI_API_KEY（未設定則自動停用 AI）、GEMINI_MODEL（預設 gemini-3.5-flash-lite）、BOT_USERNAME（不含 @，未設定時讀取設定分頁或透過 getMe 快取）
  * 第一次使用先執行 setupSpreadsheet()，它會自動建立規則正本試算表，
  * 並把試算表 ID 存進 Script Properties 的 SPREADSHEET_ID。
  */
 var DRIVE_FOLDER_NAME = 'Telegram 關鍵字助手檔案';
-var DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+var DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 var GEMINI_API_REVISION = '2026-05-20';
 var AI_COOLDOWN_SECONDS = 5;
 var AI_KB_CACHE_KEY = 'ai_kb_v1';

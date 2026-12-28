@@ -191,7 +191,7 @@
 | 屬性名稱 | 必填 | 說明 |
 |---|---|---|
 | `GEMINI_API_KEY` | 啟用 AI 時必填 | Google AI Studio API Key；未設定則自動停用 AI，不影響關鍵字運作 |
-| `GEMINI_MODEL` | 選填 | 預設 `gemini-3.8-flash`，可隨時更換 |
+| `GEMINI_MODEL` | 選填 | 預設 `gemini-3.5-flash-lite`，可隨時更換 |
 | `BOT_USERNAME` | 選填 | 機器人帳號名稱（不含 `@`）；未設定時會依序讀取「設定」分頁 `bot_username` 或透過 `getMe` 自動抓取並快取 |
 
 ### 運作規則
