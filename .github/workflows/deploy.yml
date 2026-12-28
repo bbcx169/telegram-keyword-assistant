@@ -1,0 +1,68 @@
+name: Deploy Google Apps Script
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install clasp
+        run: npm install -g @google/clasp
+
+      - name: Validate required secrets
+        run: |
+          if [ -z "$CLASPRC_JSON" ]; then
+            echo "::error::Missing CLASPRC_JSON secret. Please add it in GitHub Repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          if [ -z "$CLASP_JSON" ] && [ ! -f ".clasp.json" ]; then
+            echo "::error::Missing CLASP_JSON secret (and no .clasp.json in repo). Please add CLASP_JSON with scriptId and rootDir './gas'."
+            exit 1
+          fi
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          CLASP_JSON: ${{ secrets.CLASP_JSON }}
+
+      - name: Create clasprc credentials
+        run: |
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+
+      - name: Create .clasp.json from secret
+        if: env.CLASP_JSON != ''
+        run: |
+          printf '%s' "$CLASP_JSON" > .clasp.json
+        env:
+          CLASP_JSON: ${{ secrets.CLASP_JSON }}
+
+      - name: Push to Google Apps Script
+        run: clasp push -f
+
+      - name: Update live Web App deployment
+        if: env.GAS_DEPLOYMENT_ID != ''
+        run: |
+          clasp deploy -i "$GAS_DEPLOYMENT_ID" -d "GitHub Actions: ${GITHUB_SHA::7}"
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+
+      - name: Deployment ID notice
+        if: env.GAS_DEPLOYMENT_ID == ''
+        run: |
+          echo "::notice::GAS_DEPLOYMENT_ID secret is not set. Code was pushed to GAS HEAD only; add GAS_DEPLOYMENT_ID to auto-update the live /exec Web App deployment."
+        env:
+          GAS_DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}

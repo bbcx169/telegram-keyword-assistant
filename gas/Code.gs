@@ -2,10 +2,22 @@
  * Telegram 關鍵字助手 — 店員程式（Google Apps Script）
  * 安裝步驟見 repo 的 README.md。
  * Script Properties 要先設定：BOT_TOKEN、SYNC_KEY、WEBHOOK_SECRET、WEB_APP_URL（部署後填 /exec 網址）
+ * 選用 AI 問答 Script Properties：GEMINI_API_KEY（未設定則自動停用 AI）、GEMINI_MODEL（預設 gemini-3.8-flash）、BOT_USERNAME（不含 @，未設定時讀取設定分頁或透過 getMe 快取）
  * 第一次使用先執行 setupSpreadsheet()，它會自動建立規則正本試算表，
  * 並把試算表 ID 存進 Script Properties 的 SPREADSHEET_ID。
  */
 var DRIVE_FOLDER_NAME = 'Telegram 關鍵字助手檔案';
+var DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+var GEMINI_API_REVISION = '2026-05-20';
+var AI_COOLDOWN_SECONDS = 5;
+var AI_KB_CACHE_KEY = 'ai_kb_v1';
+var AI_KB_CACHE_TTL = 300;
+var AI_KB_MAX_CACHE_BYTES = 90000;
+var AI_KB_MAX_CHARS = 30000;
+var AI_MAX_OUTPUT_TOKENS = 1024;
+var AI_MAX_REPLY_CHARS = 3800;
+var BOT_USERNAME_CACHE_KEY = 'bot_username_v1';
+var BOT_USERNAME_CACHE_TTL = 21600;
 
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
 function sheet_(name) {
@@ -175,6 +187,7 @@ function syncPush_(body) {
     delete r.new_files;
   });
   writeRules_(rules);
+  try { CacheService.getScriptCache().remove(AI_KB_CACHE_KEY); } catch (e) {}
   if (body.settings) writeSettings_(body.settings);
   return { ok: true, rules: readRules_(), settings: readSettings_(), hits: readHits_() };
 }
@@ -235,13 +248,17 @@ function handleMessage_(msg) {
   var allowed = String(settings.allowed_chat_ids || '').split(/[,，\s]+/).filter(Boolean);
   var isOwnerPrivate = chat.type === 'private' && String(chat.id) === String(settings.owner_chat_id || '');
   if (!isOwnerPrivate && allowed.indexOf(String(chat.id)) < 0) return; // 不在白名單：完全不回
-  var hit = matchRule_(readRules_(), text);
-  if (!hit) return;
-  reply_(chat.id, msg.message_id, hit.rule);
-  sheet_('命中紀錄').appendRow([
-    Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss'),
-    hit.alias, hit.rule.id, String(chat.id), chat.title || '',
-    ((msg.from && (msg.from.first_name || msg.from.username)) || '')]);
+  var rules = readRules_();
+  var hit = matchRule_(rules, text);
+  if (hit) {
+    reply_(chat.id, msg.message_id, hit.rule);
+    sheet_('命中紀錄').appendRow([
+      Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss'),
+      hit.alias, hit.rule.id, String(chat.id), chat.title || '',
+      ((msg.from && (msg.from.first_name || msg.from.username)) || '')]);
+    return;
+  }
+  handleAiFallback_(msg, settings, rules);
 }
 function reply_(chatId, replyTo, rule) {
   var photos = [], docs = [];
@@ -271,4 +288,242 @@ function reply_(chatId, replyTo, rule) {
     tg_('sendDocument', { chat_id: chatId, document: fid,
       caption: (photos.length === 0 && i === 0) ? caption : '', reply_to_message_id: replyTo });
   });
+}
+
+/* ---------- Gemini AI 問答 ---------- */
+function normalizeBotUsername_(name) {
+  return String(name || '').trim().replace(/^@+/, '');
+}
+function getBotUsername_(settings) {
+  var fromProp = normalizeBotUsername_(prop_('BOT_USERNAME'));
+  if (fromProp) return fromProp;
+  var fromSheet = normalizeBotUsername_(settings && settings.bot_username);
+  if (fromSheet) return fromSheet;
+  var cache = CacheService.getScriptCache();
+  var cached = normalizeBotUsername_(cache.get(BOT_USERNAME_CACHE_KEY));
+  if (cached) return cached;
+  try {
+    var res = tg_('getMe', {});
+    if (res && res.ok && res.result && res.result.username) {
+      var uname = normalizeBotUsername_(res.result.username);
+      if (uname) {
+        cache.put(BOT_USERNAME_CACHE_KEY, uname, BOT_USERNAME_CACHE_TTL);
+        return uname;
+      }
+    }
+  } catch (e) {
+    debug_('getBotUsername_ getMe 失敗: ' + e);
+  }
+  return '';
+}
+function escapeRegExp_(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function extractAiQuestion_(msg, settings) {
+  var chat = msg.chat || {};
+  var text = String(msg.text || '').trim();
+  if (!text) return null;
+  var botUsername;
+  if (chat.type === 'private') {
+    if (/^\/start(?:@\S+)?(?:\s|$)/i.test(text)) return null;
+    botUsername = getBotUsername_(settings);
+    var pq = text;
+    if (botUsername) {
+      var leadRe = new RegExp('^@' + escapeRegExp_(botUsername) + '(?![A-Za-z0-9_])\\s*', 'i');
+      pq = pq.replace(leadRe, '').trim();
+    }
+    if (!pq) return null;
+    return { question: pq, botUsername: botUsername };
+  }
+  // 群組僅限 @<BOT_USERNAME> 觸發，避免日常聊天誤觸
+  botUsername = getBotUsername_(settings);
+  if (!botUsername) {
+    debug_('AI 略過：未設定 BOT_USERNAME 且 getMe 無法取得');
+    return null;
+  }
+  var escaped = escapeRegExp_(botUsername);
+  var testRe = new RegExp('(?:^|[^A-Za-z0-9_])@' + escaped + '(?![A-Za-z0-9_])', 'i');
+  if (!testRe.test(text)) return null;
+  var stripRe = new RegExp('@' + escaped + '(?![A-Za-z0-9_])', 'gi');
+  var q = text.replace(stripRe, '').replace(/\s+/g, ' ').trim();
+  if (!q) return { question: '', emptyMention: true, botUsername: botUsername };
+  if (msg.reply_to_message && msg.reply_to_message.text) {
+    var ref = String(msg.reply_to_message.text).trim().slice(0, 300);
+    if (ref) q = '【被回覆的訊息】\n' + ref + '\n\n【使用者提問】\n' + q;
+  }
+  return { question: q, botUsername: botUsername };
+}
+function buildKnowledgeBase_(rules) {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get(AI_KB_CACHE_KEY);
+  if (cached !== null) return cached;
+  var list = rules || readRules_();
+  var entries = [];
+  for (var i = 0; i < list.length; i++) {
+    var r = list[i];
+    if (!r || !r.is_active) continue;
+    var replyText = String(r.reply_text || '').trim();
+    var hasFiles = (r.file_ids || []).length > 0;
+    if (!replyText && !hasFiles) continue;
+    var kwList = aliases_(r.keyword);
+    var primaryKw = kwList[0] || String(r.keyword || '').trim();
+    var entry = '- 關鍵字：' + r.keyword;
+    if (replyText) entry += '\n  回覆內容：' + replyText;
+    if (hasFiles) entry += '\n  [附有圖片/PDF，請提醒使用者輸入關鍵字：' + primaryKw + ']';
+    entries.push(entry);
+  }
+  var kb = entries.join('\n');
+  if (kb.length > AI_KB_MAX_CHARS) {
+    kb = kb.slice(0, AI_KB_MAX_CHARS) + '\n（部分規則因長度限制已截斷）';
+  }
+  var byteLen = Utilities.newBlob(kb).getBytes().length;
+  if (byteLen <= AI_KB_MAX_CACHE_BYTES) {
+    cache.put(AI_KB_CACHE_KEY, kb, AI_KB_CACHE_TTL);
+  } else {
+    debug_('AI 知識庫超過快取上限 (' + byteLen + ' bytes)，略過寫入快取');
+  }
+  return kb;
+}
+function buildSystemPrompt_(knowledgeBase) {
+  return [
+    '你是這個 Telegram 群組的資料查詢小幫手，請使用繁體中文回答，語氣簡潔友善，適合群組快速閱讀。',
+    '格式規範：請直接輸出純文字，不要使用任何 Markdown 語法（例如 **、#、程式碼區塊或連結語法）。',
+    '回答邊界：請優先依據下方「群組知識庫」內容回答。若涉及價格、運費、報價、規定、流程或聯絡方式等資訊且知識庫中未記載，必須明確告知「目前資料中沒有這項紀錄」，嚴禁自行猜測或編造。',
+    '媒體引導：若回答內容對應到標註 [附有圖片/PDF，請提醒使用者輸入關鍵字：XXX] 的規則，請先簡短回答重點，再提醒使用者直接輸入對應關鍵字以取得圖片或 PDF 檔案。',
+    '',
+    '【群組知識庫】',
+    knowledgeBase || '（目前沒有已啟用的知識庫規則）'
+  ].join('\n');
+}
+function extractGeminiText_(data) {
+  var parts = [], i, j, step, item;
+  if (data && Array.isArray(data.steps)) {
+    for (i = 0; i < data.steps.length; i++) {
+      step = data.steps[i];
+      if (!step || step.type !== 'model_output' || !Array.isArray(step.content)) continue;
+      for (j = 0; j < step.content.length; j++) {
+        item = step.content[j];
+        if (item && item.type === 'text' && typeof item.text === 'string') parts.push(item.text);
+      }
+    }
+    if (parts.length) return parts.join('');
+  }
+  if (data && typeof data.output_text === 'string') return data.output_text;
+  if (data && Array.isArray(data.outputs)) {
+    for (i = 0; i < data.outputs.length; i++) {
+      item = data.outputs[i];
+      if (item && item.type === 'text' && typeof item.text === 'string') parts.push(item.text);
+    }
+    if (parts.length) return parts.join('');
+  }
+  return '';
+}
+function callGemini_(question, systemPrompt) {
+  var apiKey = prop_('GEMINI_API_KEY').trim();
+  if (!apiKey) return { ok: false, disabled: true };
+  var model = prop_('GEMINI_MODEL').trim() || DEFAULT_GEMINI_MODEL;
+  var url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+  var payload = {
+    model: model,
+    system_instruction: systemPrompt,
+    input: question,
+    store: false,
+    generation_config: {
+      max_output_tokens: AI_MAX_OUTPUT_TOKENS,
+      thinking_level: 'low'
+    }
+  };
+  var res;
+  try {
+    res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'x-goog-api-key': apiKey,
+        'Api-Revision': GEMINI_API_REVISION
+      },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+  } catch (err) {
+    debug_('Gemini API 連線錯誤 (model=' + model + '): ' + err);
+    return { ok: false, userMessage: 'AI 暫時無法連線，請稍後再試或改用關鍵字查詢。' };
+  }
+  var code = res.getResponseCode();
+  var raw = res.getContentText() || '';
+  if (code === 429) {
+    debug_('Gemini API 429 限流 (model=' + model + '): ' + raw.slice(0, 300));
+    return { ok: false, code: 429, userMessage: '目前詢問較頻繁，請稍後再試。' };
+  }
+  if (code < 200 || code >= 300) {
+    debug_('Gemini API HTTP ' + code + ' (model=' + model + '): ' + raw.slice(0, 400));
+    return { ok: false, code: code, userMessage: 'AI 暫時無法回應，請稍後再試或改用關鍵字查詢。' };
+  }
+  var data;
+  try {
+    data = JSON.parse(raw || '{}');
+  } catch (parseErr) {
+    debug_('Gemini API JSON 解析失敗 (model=' + model + '): ' + raw.slice(0, 300));
+    return { ok: false, userMessage: 'AI 回應格式異常，請稍後再試。' };
+  }
+  var replyText = String(extractGeminiText_(data) || '').trim();
+  if (!replyText) {
+    debug_('Gemini API 回應為空 (model=' + model + '): ' + raw.slice(0, 300));
+    return { ok: false, userMessage: 'AI 暫時沒有產生回覆，請換個方式提問或稍後再試。' };
+  }
+  if (replyText.length > AI_MAX_REPLY_CHARS) {
+    replyText = replyText.slice(0, AI_MAX_REPLY_CHARS) + '\n…（內容過長已截斷）';
+  }
+  return { ok: true, text: replyText };
+}
+function handleAiFallback_(msg, settings, rules) {
+  if (!prop_('GEMINI_API_KEY').trim()) return;
+  var req = extractAiQuestion_(msg, settings);
+  if (!req) return;
+  var chat = msg.chat || {};
+  if (req.emptyMention) {
+    tg_('sendMessage', {
+      chat_id: chat.id,
+      text: '請問想查詢什麼呢？請在 @' + req.botUsername + ' 後面輸入您的問題。',
+      reply_to_message_id: msg.message_id
+    });
+    return;
+  }
+  var cache = CacheService.getScriptCache();
+  var userId = (msg.from && msg.from.id !== undefined) ? String(msg.from.id) : String(chat.id || 'anon');
+  var cdKey = 'cooldown_' + userId;
+  if (cache.get(cdKey)) return;
+  cache.put(cdKey, '1', AI_COOLDOWN_SECONDS);
+  tg_('sendChatAction', { chat_id: chat.id, action: 'typing' });
+  var kb = buildKnowledgeBase_(rules);
+  var sysPrompt = buildSystemPrompt_(kb);
+  var result = callGemini_(req.question, sysPrompt);
+  if (result.disabled) return;
+  var outText = result.ok ? result.text : (result.userMessage || 'AI 暫時無法回應，請稍後再試。');
+  tg_('sendMessage', {
+    chat_id: chat.id,
+    text: outText,
+    reply_to_message_id: msg.message_id
+  });
+  if (result.ok) {
+    try {
+      var preview = String(msg.text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      sheet_('命中紀錄').appendRow([
+        Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss'),
+        'AI: ' + preview,
+        'AI',
+        String(chat.id),
+        chat.title || '',
+        ((msg.from && (msg.from.first_name || msg.from.username)) || '')
+      ]);
+    } catch (e) {
+      debug_('寫入 AI 命中紀錄失敗: ' + e);
+    }
+  }
+}
+function testAi() { // 診斷用：測試知識庫組裝與 Gemini API 連線
+  var kb = buildKnowledgeBase_(readRules_());
+  Logger.log('kb length: ' + kb.length);
+  Logger.log('kb preview: ' + kb.slice(0, 500));
+  Logger.log('gemini result: ' + JSON.stringify(callGemini_('你好，請簡短介紹你能幫什麼忙', buildSystemPrompt_(kb))));
 }

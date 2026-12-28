@@ -182,9 +182,50 @@
 - 照片和 PDF 是公開用等級的，不要放公司機密；規則回覆的內容，群組裡每個人都看得到。
 - 白名單只加你信任的群組。
 
+## 選用功能：整合 Gemini AI 問答
+
+在不影響既有關鍵字比對、圖片/PDF 回覆、群組白名單與 Space 同步的前提下，可在 `gas/Code.gs` 啟用 Google AI Studio（Gemini）免費 API 問答，並自動將試算表「規則」分頁（已啟用項目）作為 AI 參考知識庫。
+
+### 新增指令碼屬性（GAS → 專案設定 → 指令碼屬性）
+
+| 屬性名稱 | 必填 | 說明 |
+|---|---|---|
+| `GEMINI_API_KEY` | 啟用 AI 時必填 | Google AI Studio API Key；未設定則自動停用 AI，不影響關鍵字運作 |
+| `GEMINI_MODEL` | 選填 | 預設 `gemini-3.8-flash`，可隨時更換 |
+| `BOT_USERNAME` | 選填 | 機器人帳號名稱（不含 `@`）；未設定時會依序讀取「設定」分頁 `bot_username` 或透過 `getMe` 自動抓取並快取 |
+
+### 運作規則
+
+- **關鍵字優先**：先比對「規則」分頁；命中就直接回覆文字/圖片/PDF，不會呼叫 Gemini。
+- **觸發條件**（未命中關鍵字且通過白名單時）：
+  - **私訊**：直接觸發 AI（略過 `/start`）。
+  - **群組**：僅限訊息中明確提及 `@機器人帳號` 時觸發（避免日常聊天洗版）。
+- **保護與紀錄**：單人 5 秒冷卻保護、知識庫快取 300 秒（含 90 KB 上限保護，Space 同步更新規則時會自動清除快取）、AI 回覆採純文字送出（不帶 `parse_mode`），成功回覆會標記 `AI` 寫入「命中紀錄」，限流（429）或錯誤會寫入「除錯」分頁。
+- **診斷工具**：可在 GAS 編輯器手動執行 `testAi` 驗證知識庫與 Gemini API 連線。
+
+## 自動部署：GitHub Actions + clasp
+
+本 repo 已內建 `.github/workflows/deploy.yml` 與 `gas/appsscript.json`。推送到 `main` / `master` 分支時，GitHub Actions 會自動執行 `clasp push -f` 更新 GAS 程式碼，並在有設定 `GAS_DEPLOYMENT_ID` 時自動更新既有的 `/exec` 網頁應用程式部署（網址不會改變）。
+
+### 事前準備
+
+1. 前往 [Google Apps Script 偏好設定](https://script.google.com/home/usersettings)，將 **Google Apps Script API** 切換為開啟（ON）。
+2. 本機已完成 `clasp login`（產生 `~/.clasprc.json`）。
+3. 在 GitHub Repo → **Settings** → **Secrets and variables** → **Actions** 新增以下 Secrets：
+
+| Secret 名稱 | 必填 | 內容說明 |
+|---|---|---|
+| `CLASPRC_JSON` | 必填 | 本機 `~/.clasprc.json` 的完整 JSON 內容 |
+| `CLASP_JSON` | 必填 | JSON 格式：`{"scriptId":"你的GAS_SCRIPT_ID","rootDir":"./gas"}` |
+| `GAS_DEPLOYMENT_ID` | 建議 | 既有的 Web App 部署 ID（設定後會自動執行 `clasp deploy -i` 更新正式 `/exec` 版本） |
+
+> 若未設定 `GAS_DEPLOYMENT_ID`，Workflow 僅會將程式碼推到 GAS HEAD 草稿，仍需手動到「部署 → 管理部署作業 → 編輯 → 新版本」發布。
+
 ## 檔案說明
 
-- `gas/Code.gs`：店員程式，整段貼進 GAS。
+- `gas/Code.gs`：店員程式，含關鍵字比對與選用 Gemini AI 問答。
+- `gas/appsscript.json`：GAS 專案設定檔（供 `clasp` 部署使用）。
+- `.github/workflows/deploy.yml`：GitHub Actions 自動執行 `clasp push`／部署工作流程。
 - `worker/worker.js`：門口收件員程式，整段貼進 Cloudflare Worker。
 - `space/Space規格.md`：管理後台的規格說明。
 
