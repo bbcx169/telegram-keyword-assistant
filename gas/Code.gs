@@ -66,6 +66,12 @@ function doPost(e) {
       return json_(body.action === 'sync_pull' ? syncPull_() : syncPush_(body));
     }
     if ((e.parameter.key || '') !== prop_('WEBHOOK_SECRET')) return json_({ ok: false });
+    // Telegram 若沒及時收到回應會重送同一則 update（GAS 冷啟動慢時常見），用 update_id 去重，避免重複回覆
+    if (body.update_id !== undefined) {
+      var cache = CacheService.getScriptCache(), ukey = 'upd_' + body.update_id;
+      if (cache.get(ukey)) return json_({ ok: true, dup: true });
+      cache.put(ukey, '1', 600);
+    }
     if (body.message) handleMessage_(body.message);
     return json_({ ok: true });
   } catch (err) {
