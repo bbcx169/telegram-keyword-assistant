@@ -161,6 +161,7 @@
 - `webhookInfo`：Telegram 那邊的入口狀態、積壓幾則、最後錯誤。
 - `testMatch`：印出目前設定、規則和範例關鍵字的比對結果。
 - `getMe`：確認 token 正確、機器人活著。
+- `testAi`：測試知識庫組裝與 Gemini API 連線，確認回覆內容與速度。
 - 試算表「除錯」分頁：程式出錯或暗號不符時會寫記錄在這裡。
 
 ## 踩過的雷（我們實際遇到的，照順序）
@@ -175,10 +176,15 @@
 8. **規則改了沒同步**：後台改的是後台那份，店員看的是試算表。改完一定要按同步。
 9. **同關鍵字建兩條規則**：第二條永遠不會觸發，看起來像壞了，其實是被第一條吃掉。合併或改比對方式。
 10. **關鍵字被試算表判讀成日期**：關鍵字打「7-11」，存進試算表被自動變成「Jul 11」日期，回後台就變一串英文日期。解法：程式寫入前整表先設純文字格式。純數字開頭、像日期或像公式的關鍵字都靠這招保護。
+11. **Gemini 舊模型停用，重型模型免費層轉不停**：原規劃的 `gemini-2.5-flash` 已停用；改測較重的 `gemini-3.8-flash` 在免費層執行 `testAi` 卡住轉了一分多鐘沒回來。解法：預設改用輕量快速的 `gemini-3.5-flash-lite`（實測 1 秒內秒回），並透過 GAS 指令碼屬性 `GEMINI_MODEL` 保留隨時更換模型的彈性。
+12. **新版 Gemini API 格式與參數限制**：使用 Interactions API（`v1beta/interactions`）時需帶 `x-goog-api-key` 與 `Api-Revision: 2026-05-20` header 並解析回應的 `steps`；Gemini 3.6+ 不再使用 `temperature`／`top_p`／`top_k`，且部分模型不支援 `thinking_level: "minimal"`，統一設為 `low` 最穩。
+13. **AI 回覆帶 Markdown 造成 Telegram 退回（400 錯誤）**：AI 回覆常夾帶未成對的 Markdown 符號，若帶 `parse_mode` 會導致發送失敗。解法：System Prompt 要求純文字輸出，且 `sendMessage` 一律不帶 `parse_mode`。
+14. **clasp push 只改草稿、不更新 /exec 正式版**：GitHub Actions 只跑 `clasp push -f` 只會更新 GAS 編輯器草稿，線上 `/exec` 還是舊版；且專案缺少 `gas/appsscript.json`（或沒寫 `webapp` 公開存取權限）會造成推送失敗或權限跑掉。解法：加入含 `webapp` 設定的 `gas/appsscript.json`，並在 Workflow 加上 `clasp deploy -i "$GAS_DEPLOYMENT_ID"`，自動更新既有正式版且網址不變。
+15. **綁定 GAS 專案後報「尚未設定 SPREADSHEET_ID」**：若雲端硬碟裡已經有「Telegram 關鍵字助手－規則正本」試算表，**不要直接執行 `setupSpreadsheet()`**（否則會多建一份空白試算表）。解法：打開既有試算表，複製網址 `/d/<ID>/edit` 中間的試算表 ID，手動填回 GAS 指令碼屬性的 `SPREADSHEET_ID`。
 
 ## 安全提醒
 
-- `BOT_TOKEN`、`SYNC_KEY`、`WEBHOOK_SECRET` 不要寫進公開 repo、不要貼在聊天或截圖裡。它們只存在 GAS 指令碼屬性和 Worker 變數裡。
+- `BOT_TOKEN`、`SYNC_KEY`、`WEBHOOK_SECRET`、`GEMINI_API_KEY` 以及 GitHub Secrets（`CLASPRC_JSON`、`CLASP_JSON`、`GAS_DEPLOYMENT_ID`）不要寫進公開 repo、不要貼在聊天或截圖裡。它們只存在 GAS 指令碼屬性、Worker 變數與 GitHub Secrets 裡。
 - 照片和 PDF 是公開用等級的，不要放公司機密；規則回覆的內容，群組裡每個人都看得到。
 - 白名單只加你信任的群組。
 
@@ -218,6 +224,14 @@
 | `CLASPRC_JSON` | 必填 | 本機 `~/.clasprc.json` 的完整 JSON 內容 |
 | `CLASP_JSON` | 必填 | JSON 格式：`{"scriptId":"你的GAS_SCRIPT_ID","rootDir":"./gas"}` |
 | `GAS_DEPLOYMENT_ID` | 建議 | 既有的 Web App 部署 ID（設定後會自動執行 `clasp deploy -i` 更新正式 `/exec` 版本） |
+
+#### 這 3 個值去哪裡拿（白話版）
+
+- **`CLASPRC_JSON`**（Google 登入通行證）：用記事本開啟 `C:\Users\<使用者名稱>\.clasprc.json` 全選複製（或 PowerShell 執行 `Get-Content ~/.clasprc.json -Raw | Set-Clipboard`），貼上整段 `{...}`。
+- **`CLASP_JSON`**（GAS 專案地址）：打開 GAS 專案 → 左邊齒輪「專案設定」→「ID」→ 複製「指令碼 ID」，填入 `{"scriptId":"貼這裡","rootDir":"./gas"}`（保留雙引號與大括號）。
+- **`GAS_DEPLOYMENT_ID`**（正式 `/exec` 網址的部署 ID）：GAS 右上角「部署」→「管理部署作業」→ 複製「部署 ID」（或從網址 `/macros/s/<這一段>/exec` 複製），直接貼上純文字，**不要**加雙引號。
+
+設完後可到 GitHub Repo → **Actions** → **Deploy Google Apps Script** → **Run workflow** 手動跑一次驗證（出現綠色打勾即成功）。
 
 > 若未設定 `GAS_DEPLOYMENT_ID`，Workflow 僅會將程式碼推到 GAS HEAD 草稿，仍需手動到「部署 → 管理部署作業 → 編輯 → 新版本」發布。
 
