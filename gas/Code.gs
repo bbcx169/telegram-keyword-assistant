@@ -76,7 +76,7 @@ function doPost(e) {
       if (!prop_('SYNC_KEY') || body.key !== prop_('SYNC_KEY')) return json_({ ok: false, error: 'sync key 不正確' });
       return json_(body.action === 'sync_pull' ? syncPull_() : syncPush_(body));
     }
-    if ((e.parameter.key || '') !== prop_('WEBHOOK_SECRET')) return json_({ ok: false });
+    if ((e.parameter.key || '') !== prop_('WEBHOOK_SECRET')) { console.log('skip: webhook secret 不符'); return json_({ ok: false }); }
     // Telegram 若沒及時收到回應會重送同一則 update（GAS 冷啟動慢時常見），用 update_id 去重，避免重複回覆
     if (body.update_id !== undefined) {
       var cache = CacheService.getScriptCache(), ukey = 'upd_' + body.update_id;
@@ -86,7 +86,7 @@ function doPost(e) {
     if (body.message) handleMessage_(body.message);
     return json_({ ok: true });
   } catch (err) {
-    Logger.log('doPost error: ' + err);
+    console.log('doPost error: ' + err);
     return json_({ ok: false, error: String(err) });
   }
 }
@@ -214,7 +214,7 @@ function matchRule_(rules, text) {
 }
 function handleMessage_(msg) {
   var chat = msg.chat || {}, text = msg.text || '';
-  Logger.log('msg: ' + JSON.stringify({ chat_id: chat.id, type: chat.type, text: text, from_bot: !!(msg.from && msg.from.is_bot) }));
+  console.log('msg: ' + JSON.stringify({ chat_id: chat.id, type: chat.type, text: text, from_bot: !!(msg.from && msg.from.is_bot) }));
   var settings = readSettings_();
   if (text.trim() === '/id') { // 查群組 ID，填白名單用
     tg_('sendMessage', { chat_id: chat.id, text: '這個聊天的 ID：' + chat.id, reply_to_message_id: msg.message_id });
@@ -223,10 +223,10 @@ function handleMessage_(msg) {
   if (!text || (msg.from && msg.from.is_bot)) return;
   var allowed = String(settings.allowed_chat_ids || '').split(/[,，\s]+/).filter(Boolean);
   var isOwnerPrivate = chat.type === 'private' && String(chat.id) === String(settings.owner_chat_id || '');
-  Logger.log('isOwnerPrivate: ' + isOwnerPrivate + ', allowed: ' + JSON.stringify(allowed));
-  if (!isOwnerPrivate && allowed.indexOf(String(chat.id)) < 0) { Logger.log('skip: 不在白名單'); return; } // 不在白名單：完全不回
+  console.log('isOwnerPrivate: ' + isOwnerPrivate + ', allowed: ' + JSON.stringify(allowed));
+  if (!isOwnerPrivate && allowed.indexOf(String(chat.id)) < 0) { console.log('skip: 不在白名單'); return; } // 不在白名單：完全不回
   var hit = matchRule_(readRules_(), text);
-  Logger.log('hit: ' + JSON.stringify(hit && hit.alias));
+  console.log('hit: ' + JSON.stringify(hit && hit.alias));
   if (!hit) return;
   reply_(chat.id, msg.message_id, hit.rule);
   sheet_('命中紀錄').appendRow([
