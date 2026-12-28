@@ -161,7 +161,7 @@
 - `webhookInfo`：Telegram 那邊的入口狀態、積壓幾則、最後錯誤。
 - `testMatch`：印出目前設定、規則和範例關鍵字的比對結果。
 - `getMe`：確認 token 正確、機器人活著。
-- `testAi`：測試知識庫組裝與 Gemini API 連線，確認回覆內容與速度。
+- `testAi`：測試知識庫組裝與 Gemini API 連線，確認回覆內容與速度。執行紀錄會印出知識庫前 500 字，截圖分享紀錄時注意不要把規則內容一起貼出去。
 - 試算表「除錯」分頁：程式出錯或暗號不符時會寫記錄在這裡。
 
 ## 踩過的雷（我們實際遇到的，照順序）
@@ -182,15 +182,12 @@
 14. **clasp push 只改草稿、不更新 /exec 正式版**：GitHub Actions 只跑 `clasp push -f` 只會更新 GAS 編輯器草稿，線上 `/exec` 還是舊版；且專案缺少 `gas/appsscript.json`（或沒寫 `webapp` 公開存取權限）會造成推送失敗或權限跑掉。解法：加入含 `webapp` 設定的 `gas/appsscript.json`，並在 Workflow 加上 `clasp deploy -i "$GAS_DEPLOYMENT_ID"`，自動更新既有正式版且網址不變。
 15. **綁定 GAS 專案後報「尚未設定 SPREADSHEET_ID」**：若雲端硬碟裡已經有「Telegram 關鍵字助手－規則正本」試算表，**不要直接執行 `setupSpreadsheet()`**（否則會多建一份空白試算表）。解法：打開既有試算表，複製網址 `/d/<ID>/edit` 中間的試算表 ID，手動填回 GAS 指令碼屬性的 `SPREADSHEET_ID`。
 
-## 安全提醒
-
-- `BOT_TOKEN`、`SYNC_KEY`、`WEBHOOK_SECRET`、`GEMINI_API_KEY` 以及 GitHub Secrets（`CLASPRC_JSON`、`CLASP_JSON`、`GAS_DEPLOYMENT_ID`）不要寫進公開 repo、不要貼在聊天或截圖裡。它們只存在 GAS 指令碼屬性、Worker 變數與 GitHub Secrets 裡。
-- 照片和 PDF 是公開用等級的，不要放公司機密；規則回覆的內容，群組裡每個人都看得到。
-- 白名單只加你信任的群組。
 
 ## 選用功能：整合 Gemini AI 問答
 
 在不影響既有關鍵字比對、圖片/PDF 回覆、群組白名單與 Space 同步的前提下，可在 `gas/Code.gs` 啟用 Google AI Studio（Gemini）免費 API 問答，並自動將試算表「規則」分頁（已啟用項目）作為 AI 參考知識庫。
+
+> 資料提醒：知識庫內容與提問都會送到 Gemini。免費層（Free tier）依 Google 條款會把送出的內容用來改善產品，敏感資料不要寫進規則，或改用付費專案的 Key。免費層有每日次數上限（`gemini-3.5-flash-lite` 約 500 次/天，以 AI Studio 顯示為準），超過會回 429、不會扣款；付費專案的 Key 則每一次都計費。
 
 ### 新增指令碼屬性（GAS → 專案設定 → 指令碼屬性）
 
@@ -234,6 +231,13 @@
 設完後可到 GitHub Repo → **Actions** → **Deploy Google Apps Script** → **Run workflow** 手動跑一次驗證（出現綠色打勾即成功）。
 
 > 若未設定 `GAS_DEPLOYMENT_ID`，Workflow 僅會將程式碼推到 GAS HEAD 草稿，仍需手動到「部署 → 管理部署作業 → 編輯 → 新版本」發布。
+
+## 安全提醒
+
+- `BOT_TOKEN`、`SYNC_KEY`、`WEBHOOK_SECRET`、`GEMINI_API_KEY` 以及 GitHub Secrets（`CLASPRC_JSON`、`CLASP_JSON`、`GAS_DEPLOYMENT_ID`）不要寫進公開 repo、不要貼在聊天或截圖裡。它們只存在 GAS 指令碼屬性、Worker 變數與 GitHub Secrets 裡。
+- 照片和 PDF 是公開用等級的，不要放公司機密；規則回覆的內容，群組裡每個人都看得到。
+- 白名單只加你信任的群組。
+- Gemini AI 問答會把全部啟用規則的關鍵字與回覆文字組裝成知識庫，每次問答整包送給 Gemini，群組成員的提問也會送。若用免費層（Free tier）API Key，依 Google 條款，送出的內容會被用來改善 Google 產品；敏感資料不要寫進規則，或改用付費專案的 Key（付費層不拿內容訓練）。
 
 ## 檔案說明
 
