@@ -69,11 +69,21 @@ function setWebhook() {
   var r = tg_('setWebhook', { url: url, allowed_updates: ['message'] });
   Logger.log(JSON.stringify(r));
 }
+function redact_(text) { // 寫入除錯紀錄前遮掉機敏值：bot token 網址、key 參數、已知的 secret 實際值
+  var out = String(text)
+    .replace(/bot\d+:[A-Za-z0-9_-]+/g, 'bot***')
+    .replace(/([?&]key=)[^&\s]+/g, '$1***');
+  ['BOT_TOKEN', 'WEBHOOK_SECRET', 'GEMINI_API_KEY', 'SYNC_KEY'].forEach(function (name) {
+    var v = prop_(name);
+    if (v && v.length >= 8) out = out.split(v).join('***');
+  });
+  return out;
+}
 function debug_(msg) { // 診斷記錄寫進 Sheet「除錯」分頁（沒有會自動建）
   try {
     var ss = SpreadsheetApp.openById(prop_('SPREADSHEET_ID'));
     var sh = ss.getSheetByName('除錯') || ss.insertSheet('除錯');
-    sh.appendRow([Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss'), String(msg)]);
+    sh.appendRow([Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss'), redact_(msg)]);
   } catch (e) {}
 }
 function testMatch() { // 診斷用：模擬私訊打「運費」，看設定、規則、比對結果
