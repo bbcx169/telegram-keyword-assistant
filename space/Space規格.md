@@ -8,7 +8,7 @@
 - **比對試打**：輸入一句話，預覽命中哪條規則、會回什麼。
 - **命中統計**：同步時從 Sheet 拉回命中紀錄，顯示總次數與最近紀錄。
 - **CSV 匯入匯出**：欄位 keyword,match_type,reply_text,is_active；匯入同關鍵字覆寫；匯出 UTF-8 BOM。
-- **設定與安裝頁**：填 GAS 網址、SYNC_KEY、群組白名單（allowed_chat_ids，逗號分隔）、機器人 username；顯示安裝步驟與 `gas/Code.gs` 程式碼供複製。
+- **設定與安裝頁**：填 GAS 網址、SYNC_KEY、老闆私訊 ID（owner_chat_id）、群組白名單（allowed_chat_ids，逗號分隔）、機器人 username；顯示安裝步驟與 `gas/Code.gs` 程式碼供複製。
 - 所有寫入操作只允許 Space owner；非 owner 只看到鎖定提示。
 
 ## 同步協定（與 GAS 店員程式的介面）
